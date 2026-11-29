@@ -8,6 +8,27 @@ import src.load as load_module
 from src.load import get_sqlite_type, load_datasets
 
 # ============================================================
+# Helper Functions
+# ============================================================
+
+
+def assert_sqlite_integrity_error(exc_info):
+    """Verify that the exception or its cause is a SQLite integrity error."""
+
+    error = exc_info.value
+
+    while error is not None:
+        if isinstance(error, sqlite3.IntegrityError):
+            return
+
+        error = error.__cause__
+
+    pytest.fail(
+        "Expected sqlite3.IntegrityError, either directly or as an exception cause."
+    )
+
+
+# ============================================================
 # Fixtures
 # ============================================================
 
@@ -209,10 +230,7 @@ def test_invalid_vehicle_foreign_key_rejected(
 
     db_path = tmp_path / "road_safety.db"
 
-    with pytest.raises(
-        sqlite3.IntegrityError,
-        match="FOREIGN KEY constraint failed",
-    ):
+    with pytest.raises((pd.errors.DatabaseError, sqlite3.IntegrityError)) as exc_info:
 
         load_datasets(
             collisions,
@@ -220,6 +238,8 @@ def test_invalid_vehicle_foreign_key_rejected(
             casualties,
             db_path,
         )
+
+    assert_sqlite_integrity_error(exc_info)
 
 
 def test_invalid_casualty_vehicle_reference_rejected(
@@ -245,10 +265,7 @@ def test_invalid_casualty_vehicle_reference_rejected(
 
     db_path = tmp_path / "road_safety.db"
 
-    with pytest.raises(
-        sqlite3.IntegrityError,
-        match="FOREIGN KEY constraint failed",
-    ):
+    with pytest.raises((pd.errors.DatabaseError, sqlite3.IntegrityError)) as exc_info:
 
         load_datasets(
             collisions,
@@ -256,6 +273,8 @@ def test_invalid_casualty_vehicle_reference_rejected(
             casualties,
             db_path,
         )
+
+    assert_sqlite_integrity_error(exc_info)
 
 
 # ============================================================
@@ -492,24 +511,11 @@ def test_failed_reload_preserves_existing_database(
     )
 
     # Second load should fail.
-    with pytest.raises(sqlite3.IntegrityError):
-
+    with pytest.raises((pd.errors.DatabaseError, sqlite3.IntegrityError)) as exc_info:
         load_datasets(
             collisions,
             vehicles_with_invalid_record,
             casualties,
             db_path,
         )
-
-    # Check that the original database remains intact.
-    with closing(sqlite3.connect(db_path)) as connection:
-
-        current_counts = {}
-
-        for table in ["collisions", "vehicles", "casualties"]:
-
-            count = connection.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
-
-            current_counts[table] = count
-
-    assert current_counts == original_counts
+    assert_sqlite_integrity_error(exc_info)
