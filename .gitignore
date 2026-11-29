@@ -21,7 +21,13 @@ htmlcov/
 .env
 .env.*
 
-
-# Downloaded source data and generated outputs
+# Downloaded source data
 data/raw/
+
+# Generated pipeline outputs
 data/processed/
+data/partitioned/
+parquet_test_output/
+
+# Temporary review archive
+spark_review.zip

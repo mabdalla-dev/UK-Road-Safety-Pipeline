@@ -48,6 +48,36 @@ def main():
     for check, result in validation_report.items():
         print(f"{check}: {result}")
 
+        # Stop the pipeline if critical collision validation checks fail.
+    blocking_checks = [
+        "missing_severity_labels",
+        "missing_weather_labels",
+        "missing_road_surface_labels",
+        "missing_day_labels",
+        "missing_collision_ids",
+        "duplicate_collision_ids",
+        "invalid_dates",
+        "invalid_severity_codes",
+        "invalid_day_codes",
+        "invalid_weather_codes",
+        "invalid_road_surface_codes",
+        "invalid_vehicle_counts",
+        "invalid_casualty_counts",
+    ]
+
+    validation_failures = {
+        check: validation_report[check]
+        for check in blocking_checks
+        if validation_report[check] > 0
+    }
+
+    if validation_failures:
+        raise ValueError(
+            f"Collision validation failed. Pipeline stopped: {validation_failures}"
+        )
+
+    print("\nAll collision validation checks passed!")
+
     # RELATIONSHIP VALIDATION
     print("\nValidating relationships between datasets...")
     relationship_report = validate_relationships(
