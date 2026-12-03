@@ -8,6 +8,13 @@ from pyspark.sql.functions import (
     try_to_time,
     lit,
     coalesce,
+    to_date,
+)
+
+from pyspark.sql.types import (
+    DateType,
+    TimestampType,
+    TimestampNTZType,
 )
 
 # ========================================================
@@ -102,6 +109,16 @@ def transform_datasets(
     # 4.1 Transform collision details
     # ----------------------------------------------------
 
+    # Detect the incoming date data type
+    date_data_type = collisions_df.schema["date"].dataType
+
+    # Support both CSV strings and Parquet dates
+    if isinstance(date_data_type, (DateType, TimestampType, TimestampNTZType)):
+        collision_date_expression = to_date(col("date"))
+
+    else:
+        collision_date_expression = try_to_date(col("date"), "dd/MM/yyyy")
+
     collision_details = (
         collisions_df.select(
             "collision_index",
@@ -125,11 +142,20 @@ def transform_datasets(
         # Convert date and time
         .withColumn(
             "collision_date",
-            try_to_date(col("date"), "dd/MM/yyyy"),
+            collision_date_expression,
         )
         .withColumn(
             "collision_time",
-            try_to_time(col("time"), lit("HH:mm")),
+            coalesce(
+                try_to_time(
+                    col("time").cast("string"),
+                    lit("HH:mm"),
+                ),
+                try_to_time(
+                    col("time").cast("string"),
+                    lit("HH:mm:ss[.SSSSSS]"),
+                ),
+            ),
         )
         # Create severity labels
         .withColumn(
