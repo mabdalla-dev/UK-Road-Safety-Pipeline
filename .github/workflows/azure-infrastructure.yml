@@ -1,0 +1,49 @@
+name: Azure Infrastructure CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "infrastructure/bicep/**"
+      - ".github/workflows/azure-infrastructure.yml"
+
+  pull_request:
+    branches: [main]
+    paths:
+      - "infrastructure/bicep/**"
+      - ".github/workflows/azure-infrastructure.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate Bicep Templates
+
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Bicep
+        run: |
+          az bicep install
+          az bicep version
+
+      - name: Build protected Bicep template
+        run: |
+          az bicep build \
+            --file infrastructure/bicep/main.bicep \
+            --stdout > /dev/null
+
+      - name: Build managed Bicep template
+        run: |
+          az bicep build \
+            --file infrastructure/bicep/main-managed.bicep \
+            --stdout > /dev/null
+
+      - name: Validation completed
+        run: echo "Both Bicep templates compiled successfully."
