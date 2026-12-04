@@ -120,7 +120,79 @@ resource roadSafetyContainer 'Microsoft.Storage/storageAccounts/blobServices/con
 }
 
 // ========================================================
-// 5. Outputs
+// 5. Log Analytics Workspace
+// ========================================================
+
+resource logAnalyticsWorkspace 'Microsoft.OperationalInsights/workspaces@2026-03-01' = {
+  name: 'law-roadsafety-dev'
+  location: location
+
+  tags: {
+    Project: 'RoadSafety'
+    Environment: 'Development'
+    Owner: 'PersonalLab'
+  }
+
+  properties: {
+    features: {
+      enableLogAccessUsingOnlyResourcePermissions: true
+    }
+
+    publicNetworkAccessForIngestion: 'Enabled'
+    publicNetworkAccessForQuery: 'Enabled'
+
+    retentionInDays: 30
+
+    sku: {
+      name: 'PerGB2018'
+    }
+
+    workspaceCapping: {
+      dailyQuotaGb: -1
+    }
+  }
+}
+
+// ========================================================
+// 6. Storage Blob Diagnostic Settings
+// ========================================================
+
+resource blobDiagnosticSetting 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = {
+  name: 'diag-blob-to-log-analytics'
+
+  scope: blobService
+
+  properties: {
+    workspaceId: logAnalyticsWorkspace.id
+
+    logAnalyticsDestinationType: 'Dedicated'
+
+    logs: [
+      {
+        category: 'StorageRead'
+        enabled: true
+      }
+      {
+        category: 'StorageWrite'
+        enabled: true
+      }
+      {
+        category: 'StorageDelete'
+        enabled: true
+      }
+    ]
+
+    metrics: [
+      {
+        category: 'Transaction'
+        enabled: true
+      }
+    ]
+  }
+}
+
+// ========================================================
+// 7. Outputs
 // ========================================================
 
 output storageAccountId string = storageAccount.id
@@ -128,3 +200,7 @@ output storageAccountId string = storageAccount.id
 output containerId string = roadSafetyContainer.id
 
 output filesystemName string = roadSafetyContainer.name
+
+output logAnalyticsWorkspaceId string = logAnalyticsWorkspace.id
+
+output diagnosticSettingId string = blobDiagnosticSetting.id
