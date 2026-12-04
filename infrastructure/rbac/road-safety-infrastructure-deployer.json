@@ -14,7 +14,8 @@
     "Microsoft.OperationalInsights/workspaces/read",
     "Microsoft.OperationalInsights/workspaces/write",
     "Microsoft.Insights/diagnosticSettings/read",
-    "Microsoft.Insights/diagnosticSettings/write"
+    "Microsoft.Insights/diagnosticSettings/write",
+    "Microsoft.OperationalInsights/workspaces/sharedKeys/action"
   ],
   "NotActions": [],
   "DataActions": [],
