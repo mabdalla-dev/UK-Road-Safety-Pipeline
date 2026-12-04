@@ -171,14 +171,26 @@ resource blobDiagnosticSetting 'Microsoft.Insights/diagnosticSettings@2021-05-01
       {
         category: 'StorageRead'
         enabled: true
+        retentionPolicy: {
+          days: 0
+          enabled: false
+        }
       }
       {
         category: 'StorageWrite'
         enabled: true
+        retentionPolicy: {
+          days: 0
+          enabled: false
+        }
       }
       {
         category: 'StorageDelete'
         enabled: true
+        retentionPolicy: {
+          days: 0
+          enabled: false
+        }
       }
     ]
 
@@ -186,13 +198,80 @@ resource blobDiagnosticSetting 'Microsoft.Insights/diagnosticSettings@2021-05-01
       {
         category: 'Transaction'
         enabled: true
+        retentionPolicy: {
+          days: 0
+          enabled: false
+        }
+      }
+      {
+        category: 'Capacity'
+        enabled: false
+        retentionPolicy: {
+          days: 0
+          enabled: false
+        }
       }
     ]
   }
 }
 
 // ========================================================
-// 7. Outputs
+// 7. Failed Storage Requests Alert
+// ========================================================
+
+resource failedStorageRequestsAlert 'Microsoft.Insights/scheduledQueryRules@2026-03-01' = {
+  name: 'alert-storage-failed-requests'
+  location: location
+  kind: 'LogAlert'
+
+  tags: {
+    Project: 'RoadSafety'
+    Environment: 'Development'
+    Owner: 'PersonalLab'
+  }
+
+  properties: {
+    displayName: 'Road Safety - Failed Blob Storage Requests'
+
+    description: 'Detects Blob Storage requests returning HTTP status codes of 400 or higher.'
+
+    severity: 3
+    enabled: true
+
+    evaluationFrequency: 'PT15M'
+    windowSize: 'PT15M'
+
+    scopes: [
+      logAnalyticsWorkspace.id
+    ]
+
+    autoMitigate: true
+    skipQueryValidation: false
+
+    criteria: {
+      allOf: [
+        {
+          query: '''
+            StorageBlobLogs
+            | where toint(StatusCode) >= 400
+          '''
+
+          timeAggregation: 'Count'
+          operator: 'GreaterThan'
+          threshold: 0
+
+          failingPeriods: {
+            numberOfEvaluationPeriods: 1
+            minFailingPeriodsToAlert: 1
+          }
+        }
+      ]
+    }
+  }
+}
+
+// ========================================================
+// 8. Outputs
 // ========================================================
 
 output storageAccountId string = storageAccount.id
@@ -204,3 +283,5 @@ output filesystemName string = roadSafetyContainer.name
 output logAnalyticsWorkspaceId string = logAnalyticsWorkspace.id
 
 output diagnosticSettingId string = blobDiagnosticSetting.id
+
+output failedStorageRequestsAlertId string = failedStorageRequestsAlert.id

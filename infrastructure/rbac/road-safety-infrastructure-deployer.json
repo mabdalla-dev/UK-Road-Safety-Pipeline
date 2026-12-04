@@ -1,26 +1,34 @@
 ﻿{
-  "Name": "Road Safety Infrastructure Deployer",
-  "IsCustom": true,
-  "Description": "Deploy and manage road safety Azure infrastructure. Does not grant storage data access or storage key permissions.",
-  "Actions": [
-    "Microsoft.Resources/deployments/*",
-    "Microsoft.Resources/subscriptions/resourceGroups/read",
-    "Microsoft.Storage/storageAccounts/read",
-    "Microsoft.Storage/storageAccounts/write",
-    "Microsoft.Storage/storageAccounts/blobServices/read",
-    "Microsoft.Storage/storageAccounts/blobServices/write",
-    "Microsoft.Storage/storageAccounts/blobServices/containers/read",
-    "Microsoft.Storage/storageAccounts/blobServices/containers/write",
-    "Microsoft.OperationalInsights/workspaces/read",
-    "Microsoft.OperationalInsights/workspaces/write",
-    "Microsoft.Insights/diagnosticSettings/read",
-    "Microsoft.Insights/diagnosticSettings/write",
-    "Microsoft.OperationalInsights/workspaces/sharedKeys/action"
-  ],
-  "NotActions": [],
-  "DataActions": [],
-  "NotDataActions": [],
-  "AssignableScopes": [
-    "/subscriptions/f3fe8de2-b8ad-48c5-b302-a401e36c9add/resourceGroups/rg-road-safety-dev"
-  ]
+    "Name":  "Road Safety Infrastructure Deployer",
+    "IsCustom":  true,
+    "Description":  "Deploy and manage road safety Azure infrastructure. Does not grant Storage Account key permissions or direct storage data access. Includes permission to retrieve Log Analytics workspace shared keys for diagnostic destination configuration.",
+    "Actions":  [
+                    "Microsoft.Resources/deployments/*",
+                    "Microsoft.Resources/subscriptions/resourceGroups/read",
+                    "Microsoft.Storage/storageAccounts/read",
+                    "Microsoft.Storage/storageAccounts/write",
+                    "Microsoft.Storage/storageAccounts/blobServices/read",
+                    "Microsoft.Storage/storageAccounts/blobServices/write",
+                    "Microsoft.Storage/storageAccounts/blobServices/containers/read",
+                    "Microsoft.Storage/storageAccounts/blobServices/containers/write",
+                    "Microsoft.OperationalInsights/workspaces/read",
+                    "Microsoft.OperationalInsights/workspaces/write",
+                    "Microsoft.Insights/diagnosticSettings/read",
+                    "Microsoft.Insights/diagnosticSettings/write",
+                    "Microsoft.OperationalInsights/workspaces/sharedKeys/action",
+                    "Microsoft.Insights/ScheduledQueryRules/Read",
+                    "Microsoft.Insights/ScheduledQueryRules/Write"
+                ],
+    "NotActions":  [
+
+                   ],
+    "DataActions":  [
+
+                    ],
+    "NotDataActions":  [
+
+                       ],
+    "AssignableScopes":  [
+                             "/subscriptions/f3fe8de2-b8ad-48c5-b302-a401e36c9add/resourceGroups/rg-road-safety-dev"
+                         ]
 }
