@@ -224,6 +224,10 @@ resource failedStorageRequestsAlert 'Microsoft.Insights/scheduledQueryRules@2026
   location: location
   kind: 'LogAlert'
 
+  identity: {
+    type: 'SystemAssigned'
+  }
+
   tags: {
     Project: 'RoadSafety'
     Environment: 'Development'
@@ -285,3 +289,5 @@ output logAnalyticsWorkspaceId string = logAnalyticsWorkspace.id
 output diagnosticSettingId string = blobDiagnosticSetting.id
 
 output failedStorageRequestsAlertId string = failedStorageRequestsAlert.id
+
+output failedStorageRequestsAlertPrincipalId string = failedStorageRequestsAlert.identity.principalId
