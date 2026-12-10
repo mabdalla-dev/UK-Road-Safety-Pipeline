@@ -3,8 +3,17 @@ name: Azure Infrastructure Deployment
 on:
   workflow_dispatch:
     inputs:
+      mode:
+        description: "Choose preview or deploy"
+        required: true
+        type: choice
+        options:
+          - preview
+          - deploy
+        default: preview
+
       confirmation:
-        description: "Type DEPLOY to authorise the Azure deployment"
+        description: "Type DEPLOY to authorise deployment"
         required: true
         type: string
         default: "NO"
@@ -19,19 +28,32 @@ concurrency:
 
 jobs:
   deploy:
-    name: Deploy Azure Infrastructure
-
+    name: Azure Infrastructure
     runs-on: ubuntu-latest
 
     steps:
-      - name: Check deployment confirmation
+      - name: Check deployment authorisation
+        env:
+          MODE: ${{ inputs.mode }}
+          CONFIRMATION: ${{ inputs.confirmation }}
         run: |
-          if [ "${{ inputs.confirmation }}" != "DEPLOY" ]; then
+          if [ "$MODE" = "deploy" ] && [ "$CONFIRMATION" != "DEPLOY" ]; then
             echo "Deployment not authorised."
             exit 1
           fi
 
-          echo "Deployment authorised."
+          echo "Selected mode: $MODE"
+
+      - name: Check GHCR secret
+        env:
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+        run: |
+          if [ -z "$GHCR_TOKEN" ]; then
+            echo "GHCR_TOKEN repository secret is missing."
+            exit 1
+          fi
+
+          echo "GHCR_TOKEN is configured."
 
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -54,38 +76,56 @@ jobs:
           az bicep install
           az bicep version
 
-      - name: Build Bicep template
+      - name: Build master Bicep template
         run: |
           az bicep build \
-            --file infrastructure/bicep/main-managed.bicep \
+            --file infrastructure/bicep/main.bicep \
             --stdout > /dev/null
 
       - name: Validate infrastructure
+        env:
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
         run: |
           az deployment group validate \
             --resource-group rg-road-safety-dev \
-            --template-file infrastructure/bicep/main-managed.bicep \
+            --template-file infrastructure/bicep/main.bicep \
+            --parameters ghcrToken="$GHCR_TOKEN" \
             --name road-safety-github-validation
 
-      - name: Preview infrastructure changess
+      - name: Preview infrastructure changes
+        env:
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
         run: |
           az deployment group what-if \
             --resource-group rg-road-safety-dev \
-            --template-file infrastructure/bicep/main-managed.bicep \
+            --template-file infrastructure/bicep/main.bicep \
+            --parameters ghcrToken="$GHCR_TOKEN" \
             --name road-safety-github-preview
 
       - name: Deploy infrastructure
+        if: inputs.mode == 'deploy'
+        env:
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
         run: |
           az deployment group create \
             --resource-group rg-road-safety-dev \
-            --template-file infrastructure/bicep/main-managed.bicep \
+            --template-file infrastructure/bicep/main.bicep \
+            --parameters ghcrToken="$GHCR_TOKEN" \
             --name road-safety-github-${{ github.run_number }} \
             --mode Incremental
 
       - name: Verify deployment
+        if: inputs.mode == 'deploy'
         run: |
-          az deployment group show \
+          STATE=$(az deployment group show \
             --resource-group rg-road-safety-dev \
             --name road-safety-github-${{ github.run_number }} \
             --query "properties.provisioningState" \
-            -o tsv
+            -o tsv)
+
+          echo "Deployment state: $STATE"
+
+          if [ "$STATE" != "Succeeded" ]; then
+            echo "Deployment did not succeed."
+            exit 1
+          fi
