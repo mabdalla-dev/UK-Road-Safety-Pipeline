@@ -32,7 +32,7 @@ env:
   IMAGE_NAME: ghcr.io/mabdalla-dev/uk-road-safety-pipeline
 
 jobs:
-    test:
+  test:
     name: Run Python Tests
     runs-on: ubuntu-latest
 
@@ -43,7 +43,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.14'
+          python-version: "3.14"
 
       - name: Install dependencies
         run: |
