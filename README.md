@@ -1,219 +1,146 @@
 # UK Road Safety Data Engineering Pipeline
 
-![Python CI](https://github.com/mabdalla-dev/uk-road-safety-pipeline/actions/workflows/tests.yml/badge.svg)
+![Docker build and test](https://github.com/mabdalla-dev/UK-Road-Safety-Pipeline/actions/workflows/docker-build-push.yml/badge.svg)
 
-An end-to-end data engineering project that processes UK road safety data from the Department for Transport (DfT) using Python, pandas and PySpark.
+An end-to-end data engineering project built around the UK Department for Transport's 2025 STATS19 road safety datasets. The project combines Python, pandas, SQLite, PySpark and Azure services to ingest, transform, validate and store related collision, vehicle and casualty data.
 
-The project extracts, transforms and validates three related STATS19 datasets covering road collisions, vehicles and casualties. It implements two complementary data processing pipelines: a pandas-based ETL pipeline that loads data into a relational SQLite database, and a PySpark pipeline that produces analytics-ready Parquet datasets.
+The source datasets contain **413,356 records** in total:
 
-The project processes **413,356 source records** across the three datasets and demonstrates practical data engineering concepts including ETL development, data quality validation, relational database design, SQL analysis, Spark DataFrame operations, joins, columnar storage and partitioning.
+| Dataset | Records |
+| --- | ---: |
+| Collisions | 101,525 |
+| Vehicles | 183,948 |
+| Casualties | 127,883 |
+| **Total** | **413,356** |
 
-## Project Overview
+The repository contains local development pipelines as well as an Azure-hosted processing workflow. The cloud workflow stores source data in Azure Data Lake Storage Gen2, creates Silver Parquet datasets with a Python/pandas ETL step, and uses a PySpark job running in Azure Container Apps Jobs to produce and verify Gold datasets.
 
-This project uses the 2025 STATS19 road safety datasets published by the Department for Transport.
+## Project highlights
 
-The datasets contain information about:
+- Built Python/pandas ETL workflows for extraction, transformation, validation and SQLite loading.
+- Processed three related STATS19 datasets and checked their record relationships.
+- Developed local PySpark processing using DataFrames, joins, Parquet and partitioning.
+- Implemented an Azure Data Lake Storage Gen2 Bronze/Silver/Gold layout.
+- Built an Azure PySpark pipeline that reads Silver data, performs five cross-dataset checks and writes five Gold outputs.
+- Ran the cloud PySpark job in Azure Container Apps Jobs using a system-assigned managed identity.
+- Built a custom Hadoop token provider for Azure Container Apps managed-identity authentication.
+- Defined Azure infrastructure using Bicep.
+- Used GitHub Actions for automated tests, Docker image publishing and OIDC-based Azure deployment.
+- Added Azure Monitor / Log Analytics diagnostics and a failed-storage-request alert.
 
-- Personal injury road collisions reported to the police.
-- Vehicles involved in those collisions.
-- Casualties resulting from those collisions.
+## Architecture
 
-The project implements two complementary pipelines.
+### End-to-end cloud workflow
 
-### Pandas ETL Pipeline
+```mermaid
+flowchart TD
+    A[DfT STATS19 2025 CSV files] --> B[Azure Data Lake Storage Gen2 - Bronze]
+    B --> C[Python and pandas Azure ETL]
+    C --> D[Silver - Parquet datasets]
+    D --> E[Azure Container Apps Job]
+    E --> F[PySpark transformations and joins]
+    F --> G[Five cross-dataset validation checks]
+    G --> H[Gold - analytical Parquet datasets]
+    H --> I[Read-back record-count verification]
 
-The pandas pipeline:
-
-- Extracts the three source CSV datasets.
-- Transforms collision dates and categorical values.
-- Performs data quality and cross-dataset relationship validation.
-- Loads the datasets into relational SQLite tables.
-- Enforces primary key and foreign key constraints.
-- Supports SQL querying and analysis.
-
-### PySpark Pipeline
-
-The PySpark pipeline:
-
-- Reads the three source CSV datasets into Spark DataFrames.
-- Performs DataFrame transformations and type conversions.
-- Joins collision, vehicle and casualty datasets.
-- Performs cross-dataset data quality checks.
-- Stores transformed datasets in Parquet format using Snappy compression.
-- Creates partitioned collision data.
-- Reads the stored datasets back and verifies record counts.
-
-A root-level entry point, `run_full_pipeline.py`, executes both pipelines sequentially.
-
-## Key Features
-
-- Extraction of multiple CSV datasets.
-- Data transformation using pandas and PySpark.
-- Date and time conversion.
-- Categorical value mapping.
-- Explicit data quality and relationship validation.
-- Primary key and foreign key enforcement.
-- Relational SQLite database design.
-- SQL querying and analysis.
-- PySpark DataFrame transformations.
-- Inner, left, right and full outer joins.
-- Composite-key joins.
-- Cross-dataset validation.
-- Parquet storage using Snappy compression.
-- Partitioned Parquet datasets.
-- Partition pruning and execution plan inspection.
-- Automated testing using pytest.
-- Statement coverage reporting using pytest-cov.
-- Continuous integration using GitHub Actions.
-- A single entry point for executing both pipelines.
-
-## Technology Stack
-
-| Technology     | Purpose                                                           |
-| -------------- | ----------------------------------------------------------------- |
-| Python         | Pipeline development and orchestration                            |
-| pandas         | Data extraction, transformation and validation                    |
-| PySpark        | DataFrame processing and distributed data processing capabilities |
-| SQLite         | Relational database storage                                       |
-| SQL            | Data querying and analysis                                        |
-| Parquet        | Columnar data storage                                             |
-| Snappy         | Parquet compression                                               |
-| pytest         | Automated testing                                                 |
-| pytest-cov     | Test coverage reporting                                           |
-| Java 17        | Java runtime for the local Spark environment                      |
-| Git and GitHub | Version control and repository hosting                            |
-| GitHub Actions | Continuous integration                                            |
-
-## Pipeline Architecture
-
-Both pipelines read the same raw CSV datasets and produce different outputs.
-
-```text
-                 DfT STATS19 CSV DATASETS
-                  Collisions / Vehicles
-                        / Casualties
-                             |
-                             |
-                   run_full_pipeline.py
-                             |
-                +------------+------------+
-                |                         |
-                v                         v
-          PANDAS PIPELINE           PYSPARK PIPELINE
-                |                         |
-            Extraction                Extraction
-                |                         |
-          Transformation            Transformation
-                |                         |
-            Validation                  Joins
-                |                         |
-             Loading                  Validation
-                |                         |
-                v                         v
-         SQLite Database             Parquet Storage
-                |                         |
-                v                         v
-           SQL Analysis           Partitioned Datasets
+    J[GitHub Actions] --> K[Build and test Docker image]
+    K --> L[GitHub Container Registry]
+    J --> M[OIDC authentication to Azure]
+    M --> N[Bicep infrastructure deployment]
+    L --> E
 ```
 
-## 1. Pandas ETL Pipeline
+### Data lake layout
 
-The pandas pipeline is implemented in the `src/` directory.
+The ADLS Gen2 filesystem uses a medallion-style layout:
 
-### Extraction
+```text
+road-safety/
+├── Bronze/
+│   ├── accidents/
+│   │   └── collisions_2025.csv
+│   ├── vehicles/
+│   │   └── vehicles_2025.csv
+│   └── casualties/
+│       └── casualties_2025.csv
+├── Silver/
+│   ├── accidents/
+│   ├── vehicles/
+│   └── casualties/
+├── Gold/
+│   ├── collisions/
+│   ├── vehicles/
+│   ├── casualties/
+│   ├── analytics/
+│   └── partitioned_collisions/
+└── reference/
+    └── road_safety_data_guide.xlsx
+```
 
-The extraction module reads the three source CSV files:
+- **Bronze** stores the source CSV files and reference data.
+- **Silver** stores Parquet datasets produced by the Azure pandas ETL step.
+- **Gold** stores the analytical datasets produced by the Azure PySpark job.
 
-- Collisions
-- Vehicles
-- Casualties
+## Processing pipelines
 
-### Transformation
+### 1. Local pandas ETL and SQLite
 
-The transformation stage processes the collision dataset, including:
+The local pandas pipeline is implemented in `src/` and orchestrated by `run_pipeline.py`.
 
-- Converting date columns into datetime values.
-- Mapping collision severity codes to descriptive labels.
-- Mapping day-of-week codes to day names.
-- Mapping weather condition codes to descriptive labels.
-- Mapping road surface condition codes to descriptive labels.
+It extracts the collision, vehicle and casualty CSV files, applies the existing collision transformation and validation logic, checks relationships between the datasets, and loads the data into relational SQLite tables. The vehicle and casualty source fields retain their original coded values in this pipeline.
 
-The vehicle and casualty datasets retain their original fields and coded values during loading.
+The SQLite load includes primary-key and foreign-key constraints, integrity checks and record-count verification. The database is written to `data/processed/road_safety.db`.
 
-### Validation
+Run it with:
 
-Collision validation includes:
+```powershell
+python run_pipeline.py
+```
 
-- Required column checks.
-- Missing and duplicate collision identifiers.
-- Invalid dates.
-- Invalid categorical codes.
-- Invalid vehicle and casualty counts.
-- Missing descriptive labels.
-- Missing geographical coordinate values.
+### 2. Local PySpark pipeline
 
-Cross-dataset relationship validation compares:
-
-- Actual vehicle counts against declared vehicle counts.
-- Actual casualty counts against declared casualty counts.
-
-### Loading
-
-The loading module creates and populates three relational SQLite tables.
-
-It includes:
-
-- Automatic SQLite column type selection.
-- Primary key and foreign key constraints.
-- Primary key validation before loading.
-- Foreign key enforcement.
-- Foreign key integrity checks.
-- Database record-count verification.
-- Temporary database creation followed by replacement of the existing database only after successful loading and integrity checks.
-
-## 2. PySpark Pipeline
-
-The integrated Spark implementation is located in:
+The local integrated Spark pipeline is located at:
 
 `spark/pipelines/road_safety_spark_pipeline.py`
 
-The pipeline uses Spark DataFrames and runs locally using:
+It reads the source CSV datasets into Spark DataFrames, prepares analytical fields, joins collision, vehicle and casualty data, runs cross-dataset validation, and writes Parquet outputs. The collision output is also partitioned by collision severity.
 
-```python
-.master("local[*]")
+The local pipeline uses Spark local mode (`local[*]`). It is useful for development and validation, but it is not a multi-node Spark cluster.
+
+Run it with:
+
+```powershell
+python spark/pipelines/road_safety_spark_pipeline.py
 ```
 
-### Extraction
+Run the local pandas and Spark pipelines sequentially with:
 
-Reads the three source CSV datasets into Spark DataFrames.
+```powershell
+python run_full_pipeline.py
+```
 
-Schema inference is disabled during extraction so that source values can be explicitly cast and processed.
+### 3. Azure pandas ETL: Bronze to Silver
 
-### Transformation
+`run_azure_pipeline.py` runs the Azure ingestion and pandas ETL workflow. It authenticates locally through Azure CLI credentials, reads the three source datasets from ADLS Gen2 Bronze, applies the collision transformation and validation logic, checks vehicle and casualty relationships, and writes Parquet datasets to Silver.
 
-The collision dataset is prepared with selected fields and converted numeric columns.
+The Azure pandas workflow currently applies the existing transformation logic to collisions. Vehicle and casualty datasets are extracted and written to Silver without claiming additional enrichment transformations for those two datasets; they are included in the relationship checks.
 
-Additional derived columns include:
+After signing in with the Azure CLI and ensuring the required data permissions are assigned, run:
 
-- `collision_date`
-- `collision_time`
-- `severity_label`
-- `day_name`
+```powershell
+az login
+python run_azure_pipeline.py
+```
 
-The vehicle and casualty datasets are prepared with selected analytical fields.
+### 4. Azure PySpark: Silver to Gold
 
-### Joins
+The cloud Spark entry point is:
 
-The pipeline combines the datasets using:
+`spark/pipelines/azure_road_safety_spark_pipeline.py`
 
-- An inner join between casualties and vehicles using `collision_index` and `vehicle_reference`.
-- An inner join between the resulting dataset and collision details using `collision_index`.
+The pipeline runs as an Azure Container Apps Job. It reads the Silver Parquet datasets from ADLS Gen2, transforms the datasets, creates casualty-level analytics, performs five cross-dataset checks, writes five Gold datasets and reads each output back to verify its record count.
 
-This produces a casualty-level analytical dataset containing information from all three source datasets.
-
-### Cross-Dataset Validation
-
-Five checks are performed:
+The five validation checks are:
 
 1. Vehicle count mismatches.
 2. Casualty count mismatches.
@@ -221,296 +148,143 @@ Five checks are performed:
 4. Orphan casualty records.
 5. Casualties without matching vehicles.
 
-The pipeline stops if validation issues are detected.
+The Azure job uses a **system-assigned managed identity** for storage authentication. The custom Hadoop token provider is implemented in `spark/java/` and packaged in `spark/jars/roadsafety-managed-identity-provider.jar`. Local development can use service-principal environment variables instead; credentials must not be committed to the repository.
 
-### Parquet Storage
+The current Container Apps Job runs Spark in a single container using `local[*]`. This is a cloud-hosted Spark execution, not a distributed multi-node Spark cluster.
 
-The pipeline writes five outputs using Snappy compression.
+To start the deployed job manually (replace the example resource group if your deployment uses another one):
 
-| Dataset                  | Output                              |
-| ------------------------ | ----------------------------------- |
-| Collisions               | `parquet/collisions/`               |
-| Vehicles                 | `parquet/vehicles/`                 |
-| Casualties               | `parquet/casualties/`               |
-| Casualty-level analytics | `parquet/casualty_level_analytics/` |
-| Partitioned collisions   | `partitioned/collisions/`           |
-
-The collision dataset is partitioned by `collision_severity`.
-
-After writing, the pipeline reads the Parquet datasets back and compares their record counts against the original DataFrames.
-
-These checks verify record-count consistency rather than full row-by-row equality.
-
-## Data Quality Results
-
-The following results were obtained during local pipeline execution.
-
-### Source Dataset Profile
-
-| Dataset    |     Records |
-| ---------- | ----------: |
-| Collisions |     101,525 |
-| Vehicles   |     183,948 |
-| Casualties |     127,883 |
-| **Total**  | **413,356** |
-
-The collision dataset contained eight missing geographical coordinate values:
-
-- Two missing easting values.
-- Two missing northing values.
-- Two missing longitude values.
-- Two missing latitude values.
-
-These values were retained and reported rather than automatically replaced or removed.
-
-### Pandas Relationship Validation
-
-The declared vehicle and casualty counts matched the actual records in the corresponding datasets.
-
-No relationship count mismatches were detected.
-
-### PySpark Validation
-
-All five cross-dataset validation checks passed, with zero mismatches or orphan records.
-
-### Parquet Verification
-
-All five Parquet outputs passed their record-count comparisons.
-
-| Dataset                  | Original Records | Parquet Records |
-| ------------------------ | ---------------: | --------------: |
-| Collisions               |          101,525 |         101,525 |
-| Vehicles                 |          183,948 |         183,948 |
-| Casualties               |          127,883 |         127,883 |
-| Casualty-level analytics |          127,883 |         127,883 |
-| Partitioned collisions   |          101,525 |         101,525 |
-
-## Database Design
-
-The pandas pipeline stores the three datasets in separate relational SQLite tables.
-
-| Table        | Primary Key                             |
-| ------------ | --------------------------------------- |
-| `collisions` | `collision_index`                       |
-| `vehicles`   | `collision_index`, `vehicle_reference`  |
-| `casualties` | `collision_index`, `casualty_reference` |
-
-Relationships:
-
-- Each vehicle record references a collision.
-- Each casualty record references a collision.
-- Each casualty record references a vehicle through the composite vehicle key.
-
-These relationships are enforced using SQLite foreign key constraints.
-
-The generated database is stored at:
-
-`data/processed/road_safety.db`
-
-## SQL Analysis
-
-SQL queries are used to explore the processed data.
-
-Examples include:
-
-- Identifying fatal collisions.
-- Filtering collisions by speed limit.
-- Analysing collisions by day of the week.
-- Counting total casualties.
-- Grouping collisions by speed limit.
-- Joining collision, vehicle and casualty tables.
-- Calculating average casualties per collision.
-
-SQL exploration is documented in:
-
-`notebooks/sql_exploration.py`
-
-## PySpark Learning Exercises
-
-The `spark/lessons/` directory contains standalone learning scripts developed while building the integrated Spark pipeline.
-
-The exercises cover:
-
-| Lesson | Topic                              |
-| ------ | ---------------------------------- |
-| 01     | Spark fundamentals and DataFrames  |
-| 02     | Reading CSV datasets               |
-| 03     | DataFrame operations               |
-| 04     | Explicit schemas and data cleaning |
-| 05     | Advanced transformations           |
-| 06     | Data quality checks                |
-| 06     | Spark joins                        |
-| 07     | Cross-dataset validation           |
-| 08     | Parquet storage                    |
-| 09     | Partitioning and performance       |
-
-The standalone exercises are kept separate from the integrated implementation in `spark/pipelines/` so that individual learning stages remain accessible and independently runnable.
-
-## Automated Testing and Continuous Integration
-
-The pandas source modules are tested using pytest.
-
-The current test suite contains **38 passing automated tests**, achieving **100% statement coverage** across the `src/` modules.
-
-Coverage includes:
-
-- CSV extraction and file handling.
-- Data transformations and mapping.
-- Data validation and error handling.
-- SQLite database creation and loading.
-- Primary key and foreign key integrity.
-- Database error handling.
-- Failed database reload protection.
-
-Run the tests:
-
-```bash
-python -m pytest -v
+```powershell
+az containerapp job start `
+  --name job-road-safety-spark `
+  --resource-group rg-road-safety-dev
 ```
 
-Run tests with coverage:
+The job execution status can be checked with:
 
-```bash
-python -m pytest --cov=src --cov-report=term-missing
+```powershell
+az containerapp job execution list `
+  --name job-road-safety-spark `
+  --resource-group rg-road-safety-dev `
+  --output table
 ```
 
-Generate an HTML coverage report:
+## Verified data quality and cloud execution
 
-```bash
-python -m pytest --cov=src --cov-report=html
-```
+### Source data profile
 
-Open `htmlcov/index.html` to inspect the report.
+The source data contains 413,356 records across the three datasets. The collision dataset includes eight missing geographical coordinate values: two each in easting, northing, longitude and latitude. These values were retained and reported rather than automatically imputed or removed.
+
+### Azure PySpark validation
+
+A successful Azure Container Apps Job execution read the following Silver data:
+
+| Dataset | Records read |
+| --- | ---: |
+| Collisions | 101,525 |
+| Vehicles | 183,948 |
+| Casualties | 127,883 |
+
+All five relationship checks passed, with zero mismatches or orphan records.
+
+### Gold output verification
+
+The Azure Spark job wrote each Gold output, read it back from ADLS Gen2 and confirmed that the stored record count matched the input DataFrame count:
+
+| Gold dataset | Expected records | Verified records | Result |
+| --- | ---: | ---: | --- |
+| Collisions | 101,525 | 101,525 | PASS |
+| Vehicles | 183,948 | 183,948 | PASS |
+| Casualties | 127,883 | 127,883 | PASS |
+| Analytics | 127,883 | 127,883 | PASS |
+| Partitioned collisions | 101,525 | 101,525 | PASS |
+
+These checks establish record-count consistency after writing; they are not a full row-by-row comparison or a formal proof of business correctness.
+
+## Technology stack
+
+| Technology / service | Role in the project |
+| --- | --- |
+| Python | Pipeline development and orchestration |
+| pandas | Local and Azure ETL, tabular validation |
+| PySpark | DataFrame transformations, joins and analytical processing |
+| SQLite and SQL | Relational storage and querying in the local pipeline |
+| Apache Parquet | Columnar storage for Silver and Gold datasets |
+| Azure Data Lake Storage Gen2 | Bronze, Silver and Gold data lake |
+| Azure Container Apps Jobs | Execution environment for the Azure PySpark job |
+| Microsoft Entra ID / managed identity | Passwordless authentication from the Container Apps Job to Azure Storage |
+| Java | Runtime and custom Hadoop managed-identity token provider |
+| Docker | Container packaging for the Spark workload |
+| GitHub Container Registry | Storage for versioned container images |
+| Bicep | Azure infrastructure as code |
+| Azure Monitor / Log Analytics | Storage diagnostics, container logs and alerting |
+| GitHub Actions | Automated tests, image build/push and Azure deployment workflows |
+| pytest / pytest-cov | Automated testing and coverage reporting |
+| Git and GitHub | Source control and collaboration |
+
+## Infrastructure as code and CI/CD
+
+### Bicep
+
+The main deployment template is `infrastructure/bicep/main.bicep`. It composes the managed core infrastructure and compute modules.
+
+The Bicep templates define or configure:
+
+- Azure Storage with hierarchical namespace enabled and a private data container.
+- Bronze/Silver/Gold storage locations and the data lake filesystem.
+- A Log Analytics workspace and Storage diagnostic settings.
+- A scheduled query alert for failed Storage requests.
+- An Azure Container Apps Job with a system-assigned identity and a GHCR image reference.
+
+The Container Apps managed environment is referenced as an existing resource by the compute module. It must exist before the compute deployment can complete.
 
 ### GitHub Actions
 
-GitHub Actions runs the automated test suite when changes are pushed to `main` or when a pull request targets `main`.
+The repository uses GitHub Actions for the build and deployment workflow:
 
-The workflow:
+- `docker-build-push.yml` runs the automated test suite before building and publishing the Docker image to GitHub Container Registry. It publishes a `latest` tag and a commit-specific tag.
+- `azure-infrastructure-deploy.yml` supports an infrastructure preview and a confirmed deployment using Bicep and Azure OIDC authentication. It can deploy a selected image tag to the Container Apps Job.
+- `azure-oidc-test.yml` verifies GitHub-to-Azure OIDC authentication and the deployment permissions using an Azure deployment preview.
 
-- Sets up Python 3.14.
-- Installs the project dependencies.
-- Runs pytest with coverage reporting.
-- Requires at least 100% statement coverage across the `src/` modules.
+The Azure deployment workflow uses GitHub repository secrets for the Azure application, tenant and subscription identifiers, plus a GHCR pull token. Do not store client secrets, registry tokens or other credentials in source control. The Container Apps workload uses managed identity for runtime access to ADLS Gen2 rather than embedding Azure credentials in the image.
 
-The current CI workflow tests the pandas source modules. The integrated PySpark pipeline has been validated through local end-to-end execution rather than automated Spark tests.
-
-## Project Structure
-
-```text
-uk-road-safety-pipeline/
-│
-├── .github/
-│   └── workflows/
-│       └── tests.yml
-│
-├── data/
-│   ├── raw/                         # Downloaded source CSV files
-│   └── processed/                   # Generated database and Spark outputs
-│
-├── notebooks/
-│   ├── day1_exploration.py
-│   └── sql_exploration.py
-│
-├── spark/
-│   ├── lessons/
-│   │   ├── lesson_01_spark_basics.py
-│   │   ├── lesson_02_reading_data.py
-│   │   ├── lesson_03_dataframe_operations.py
-│   │   ├── lesson_04_schema_cleaning.py
-│   │   ├── lesson_05_transformations.py
-│   │   ├── lesson_06_data_quality.py
-│   │   ├── lesson_06_spark_joins.py
-│   │   ├── lesson_07_cross_dataset_validation.py
-│   │   ├── lesson_08_parquet_storage.py
-│   │   └── lesson_09_partitioning.py
-│   │
-│   └── pipelines/
-│       └── road_safety_spark_pipeline.py
-│
-├── src/
-│   ├── extract.py
-│   ├── transform.py
-│   ├── validate.py
-│   └── load.py
-│
-├── tests/
-│   ├── test_extract.py
-│   ├── test_transform.py
-│   ├── test_validate.py
-│   └── test_load.py
-│
-├── run_pipeline.py
-├── run_full_pipeline.py
-├── requirements.txt
-├── .gitignore
-└── README.md
-```
-
-## Installation and Setup
+## Local development setup
 
 ### Prerequisites
 
-- Python 3.14.
-- Java 17 for the local PySpark environment.
+- Python 3.14 (or the version pinned by the project environment).
 - Git.
-- A working Hadoop/winutils configuration for local Spark operations on Windows.
+- A compatible Java runtime for local PySpark execution.
+- Hadoop/Winutils configuration may also be required for local Spark on Windows, depending on the local environment.
+- Azure CLI for running the Azure pandas pipeline locally.
+
+The Docker image installs its own Java runtime for the containerised Spark workload.
 
 ### 1. Clone the repository
 
-```bash
-git clone https://github.com/mabdalla-dev/uk-road-safety-pipeline.git
-cd uk-road-safety-pipeline
+```powershell
+git clone https://github.com/mabdalla-dev/UK-Road-Safety-Pipeline.git
+cd UK-Road-Safety-Pipeline
 ```
 
-### 2. Create a virtual environment
-
-```bash
-python -m venv .venv
-```
-
-Activate it on Windows PowerShell:
+### 2. Create and activate a virtual environment
 
 ```powershell
+python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 ```
 
 ### 3. Install dependencies
 
-```bash
+```powershell
 python -m pip install -r requirements.txt
 ```
 
-The project dependencies are:
-
-```text
-pandas==3.1.0
-pytest==9.2.0
-pytest-cov==7.1.0
-pyspark==4.3.0
-```
-
-### 4. Configure Java and Hadoop
-
-Ensure Java 17 is installed and `JAVA_HOME` points to the JDK installation.
-
-For local Spark operations on Windows, configure `HADOOP_HOME` to point to the Hadoop directory containing:
-
-`bin/winutils.exe`
-
-Ensure the environment variables are available in the terminal before starting Spark.
-
-### 5. Download the datasets
+### 4. Download the STATS19 datasets
 
 Download the 2025 collision, vehicle and casualty CSV files from the Department for Transport's [Road Safety Open Data page](https://www.gov.uk/government/statistical-data-sets/road-safety-open-data).
 
-Place the three files in:
-
-```text
-data/raw/
-```
-
-Use the following filenames:
+Place the files in `data/raw/` using these filenames:
 
 ```text
 dft-road-casualty-statistics-collision-2025.csv
@@ -518,68 +292,92 @@ dft-road-casualty-statistics-vehicle-2025.csv
 dft-road-casualty-statistics-casualty-2025.csv
 ```
 
-### 6. Run the pipelines
-
-Run the pandas pipeline:
-
-```powershell
-python run_pipeline.py
-```
-
-Run the integrated PySpark pipeline:
-
-```powershell
-python spark/pipelines/road_safety_spark_pipeline.py
-```
-
-Run both pipelines sequentially:
-
-```powershell
-python run_full_pipeline.py
-```
-
-The complete pipeline runs the pandas ETL first, followed by the PySpark pipeline. If either process fails, the overall execution exits with a failure status.
-
-### 7. Run individual PySpark lessons
-
-For example:
-
-```powershell
-python spark/lessons/lesson_01_spark_basics.py
-python spark/lessons/lesson_02_reading_data.py
-```
-
-The remaining lesson scripts can be run in the same way.
-
-### 8. Run automated tests
+### 5. Run tests
 
 ```powershell
 python -m pytest -v
 ```
 
-Run tests with coverage:
+Run coverage reporting with:
 
 ```powershell
 python -m pytest --cov=src --cov-report=term-missing
 ```
 
-## Data Limitations
+### 6. Run the local pipelines
 
-The STATS19 dataset records personal injury collisions on public roads that are reported to the police.
+```powershell
+# pandas ETL and SQLite
+python run_pipeline.py
 
-It does not represent every road collision or incident. Results should therefore be interpreted within the limitations of the underlying data collection process.
+# local PySpark pipeline
+python spark/pipelines/road_safety_spark_pipeline.py
 
-## Future Improvements
+# both local pipelines in sequence
+python run_full_pipeline.py
+```
 
-Potential extensions to the project include:
+## Repository structure
 
-- Adding automated unit and integration tests for the PySpark pipeline.
-- Introducing workflow orchestration using Prefect.
-- Implementing incremental data processing.
-- Expanding SQL analysis with CTEs and window functions.
-- Exploring cloud-based storage and processing.
-- Benchmarking partitioning and Spark execution performance.
+```text
+UK-Road-Safety-Pipeline/
+├── .github/
+│   └── workflows/
+│       ├── docker-build-push.yml
+│       ├── azure-infrastructure-deploy.yml
+│       └── azure-oidc-test.yml
+├── infrastructure/
+│   └── bicep/
+│       ├── main.bicep
+│       ├── main-managed.bicep
+│       ├── main-protected.bicep
+│       └── compute.bicep
+├── notebooks/
+│   ├── day1_exploration.py
+│   └── sql_exploration.py
+├── spark/
+│   ├── java/
+│   │   └── com/mabdalla/roadsafety/auth/
+│   │       └── ContainerAppsManagedIdentityTokenProvider.java
+│   ├── jars/
+│   │   └── roadsafety-managed-identity-provider.jar
+│   ├── lessons/
+│   └── pipelines/
+│       ├── road_safety_spark_pipeline.py
+│       └── azure_road_safety_spark_pipeline.py
+├── src/
+│   ├── extract.py
+│   ├── transform.py
+│   ├── validate.py
+│   ├── load.py
+│   └── adls.py
+├── tests/
+├── data/
+├── Dockerfile
+├── .dockerignore
+├── run_pipeline.py
+├── run_full_pipeline.py
+├── run_azure_pipeline.py
+├── requirements.txt
+└── README.md
+```
 
-## Data Source
+Generated datasets, local databases, virtual environments, secrets and other runtime files should not be committed to source control.
+
+## Data limitations
+
+The STATS19 dataset records personal-injury road collisions on public roads that are reported to the police. It does not represent every road collision or incident. Findings should therefore be interpreted within the limitations of the underlying data collection process.
+
+## Future improvements
+
+Potential extensions include:
+
+- Add automated unit and integration tests for the Azure PySpark pipeline.
+- Add incremental processing and repeatable handling of new annual STATS19 releases.
+- Extend the Gold layer with additional analytical aggregates and documented business definitions.
+- Benchmark Spark transformations, output partitioning and container resource settings.
+- Add a dashboard or reporting layer over the Gold datasets.
+
+## Data source
 
 Department for Transport – [Road Safety Open Data](https://www.gov.uk/government/statistical-data-sets/road-safety-open-data).
