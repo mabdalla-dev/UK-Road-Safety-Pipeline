@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 
 from pyspark.sql import SparkSession
 
@@ -62,34 +63,56 @@ def required_environment_variable(name):
 
 
 def create_spark_session():
+    provider_jar = (
+        Path(__file__).resolve().parents[1]
+        / "jars"
+        / "roadsafety-managed-identity-provider.jar"
+    )
 
-    client_id = required_environment_variable("AZURE_CLIENT_ID")
-
-    client_secret = required_environment_variable("AZURE_CLIENT_SECRET")
-
-    tenant_id = required_environment_variable("AZURE_TENANT_ID")
-
-    # OAuth configuration for Hadoop ABFS
-    authentication_config = {
-        f"spark.hadoop.fs.azure.account.auth.type.{ACCOUNT_HOST}": "OAuth",
-        f"spark.hadoop.fs.azure.account.oauth.provider.type.{ACCOUNT_HOST}": "org.apache.hadoop.fs.azurebfs.oauth2.ClientCredsTokenProvider",
-        f"spark.hadoop.fs.azure.account.oauth2.client.id.{ACCOUNT_HOST}": client_id,
-        f"spark.hadoop.fs.azure.account.oauth2.client.secret.{ACCOUNT_HOST}": client_secret,
-        f"spark.hadoop.fs.azure.account.oauth2.client.endpoint.{ACCOUNT_HOST}": f"https://login.microsoftonline.com/{tenant_id}/oauth2/token",
-    }
+    if not provider_jar.exists():
+        raise FileNotFoundError(
+            f"Managed identity provider JAR not found: {provider_jar}"
+        )
 
     builder = (
-        SparkSession.builder.appName("UK Road Safety - Azure PySpark")
+        SparkSession.builder
+        .appName("UK Road Safety - Azure PySpark")
         .master("local[*]")
         .config("spark.sql.timeType.enabled", "true")
         .config("spark.jars.packages", "org.apache.hadoop:hadoop-azure:3.5.0")
-        # Appropriate for our relatively small local workload
+        .config("spark.jars", str(provider_jar))
         .config("spark.sql.shuffle.partitions", "8")
     )
 
-    # Add authentication settings
-    for key, value in authentication_config.items():
+    if os.getenv("IDENTITY_ENDPOINT") and os.getenv("IDENTITY_HEADER"):
+        # Azure Container Apps managed identity authentication.
+        print("Using Azure Container Apps managed identity.")
 
+        authentication_config = {
+            f"spark.hadoop.fs.azure.account.auth.type.{ACCOUNT_HOST}": "Custom",
+            f"spark.hadoop.fs.azure.account.oauth.provider.type.{ACCOUNT_HOST}":
+                "com.mabdalla.roadsafety.auth.ContainerAppsManagedIdentityTokenProvider",
+        }
+
+    else:
+        # Local development fallback using a service principal.
+        print("Using service principal authentication.")
+
+        client_id = required_environment_variable("AZURE_CLIENT_ID")
+        client_secret = required_environment_variable("AZURE_CLIENT_SECRET")
+        tenant_id = required_environment_variable("AZURE_TENANT_ID")
+
+        authentication_config = {
+            f"spark.hadoop.fs.azure.account.auth.type.{ACCOUNT_HOST}": "OAuth",
+            f"spark.hadoop.fs.azure.account.oauth.provider.type.{ACCOUNT_HOST}":
+                "org.apache.hadoop.fs.azurebfs.oauth2.ClientCredsTokenProvider",
+            f"spark.hadoop.fs.azure.account.oauth2.client.id.{ACCOUNT_HOST}": client_id,
+            f"spark.hadoop.fs.azure.account.oauth2.client.secret.{ACCOUNT_HOST}": client_secret,
+            f"spark.hadoop.fs.azure.account.oauth2.client.endpoint.{ACCOUNT_HOST}":
+                f"https://login.microsoftonline.com/{tenant_id}/oauth2/token",
+        }
+
+    for key, value in authentication_config.items():
         builder = builder.config(key, value)
 
     return builder.getOrCreate()
