@@ -18,6 +18,12 @@ on:
         type: string
         default: "NO"
 
+      image_tag:
+        description: "Docker image tag to deploy, e.g. sha-abc123..."
+        required: true
+        type: string
+        default: latest
+
 permissions:
   id-token: write
   contents: read
@@ -85,6 +91,7 @@ jobs:
       - name: Validate infrastructure
         env:
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          CONTAINER_IMAGE: ghcr.io/mabdalla-dev/uk-road-safety-pipeline:${{ inputs.image_tag }}
         run: |
           az deployment group validate \
             --resource-group rg-road-safety-dev \
@@ -100,6 +107,7 @@ jobs:
             --resource-group rg-road-safety-dev \
             --template-file infrastructure/bicep/main.bicep \
             --parameters ghcrToken="$GHCR_TOKEN" \
+                         containerImage="$CONTAINER_IMAGE" \
             --name road-safety-github-preview
 
       - name: Deploy infrastructure
@@ -108,11 +116,12 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
         run: |
           az deployment group create \
-            --resource-group rg-road-safety-dev \
-            --template-file infrastructure/bicep/main.bicep \
-            --parameters ghcrToken="$GHCR_TOKEN" \
-            --name road-safety-github-${{ github.run_number }} \
-            --mode Incremental
+          --resource-group rg-road-safety-dev \
+          --template-file infrastructure/bicep/main.bicep \
+          --parameters ghcrToken="$GHCR_TOKEN" \
+                       containerImage="$CONTAINER_IMAGE" \
+          --name road-safety-github-${{ github.run_number }} \
+          --mode Incremental
 
       - name: Verify deployment
         if: inputs.mode == 'deploy'
