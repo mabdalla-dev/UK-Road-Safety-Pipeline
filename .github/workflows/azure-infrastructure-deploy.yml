@@ -50,6 +50,17 @@ jobs:
 
           echo "Selected mode: $MODE"
 
+      - name: Validate Docker image tag
+        env:
+          IMAGE_TAG: ${{ inputs.image_tag }}
+        run: |
+          if [ -z "$IMAGE_TAG" ]; then
+            echo "Docker image tag cannot be empty."
+            exit 1
+          fi
+
+          echo "Selected image tag: $IMAGE_TAG"
+
       - name: Check GHCR secret
         env:
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
@@ -97,12 +108,16 @@ jobs:
             --resource-group rg-road-safety-dev \
             --template-file infrastructure/bicep/main.bicep \
             --parameters ghcrToken="$GHCR_TOKEN" \
+                         containerImage="$CONTAINER_IMAGE" \
             --name road-safety-github-validation
 
       - name: Preview infrastructure changes
         env:
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          CONTAINER_IMAGE: ghcr.io/mabdalla-dev/uk-road-safety-pipeline:${{ inputs.image_tag }}
         run: |
+          echo "Previewing deployment of: $CONTAINER_IMAGE"
+
           az deployment group what-if \
             --resource-group rg-road-safety-dev \
             --template-file infrastructure/bicep/main.bicep \
@@ -114,14 +129,17 @@ jobs:
         if: inputs.mode == 'deploy'
         env:
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          CONTAINER_IMAGE: ghcr.io/mabdalla-dev/uk-road-safety-pipeline:${{ inputs.image_tag }}
         run: |
+          echo "Deploying image: $CONTAINER_IMAGE"
+
           az deployment group create \
-          --resource-group rg-road-safety-dev \
-          --template-file infrastructure/bicep/main.bicep \
-          --parameters ghcrToken="$GHCR_TOKEN" \
-                       containerImage="$CONTAINER_IMAGE" \
-          --name road-safety-github-${{ github.run_number }} \
-          --mode Incremental
+            --resource-group rg-road-safety-dev \
+            --template-file infrastructure/bicep/main.bicep \
+            --parameters ghcrToken="$GHCR_TOKEN" \
+                         containerImage="$CONTAINER_IMAGE" \
+            --name road-safety-github-${{ github.run_number }} \
+            --mode Incremental
 
       - name: Verify deployment
         if: inputs.mode == 'deploy'
@@ -138,3 +156,24 @@ jobs:
             echo "Deployment did not succeed."
             exit 1
           fi
+
+      - name: Verify deployed container image
+        if: inputs.mode == 'deploy'
+        env:
+          EXPECTED_IMAGE: ghcr.io/mabdalla-dev/uk-road-safety-pipeline:${{ inputs.image_tag }}
+        run: |
+          ACTUAL_IMAGE=$(az containerapp job show \
+            --name job-road-safety-spark \
+            --resource-group rg-road-safety-dev \
+            --query "properties.template.containers[0].image" \
+            -o tsv)
+
+          echo "Expected image: $EXPECTED_IMAGE"
+          echo "Actual image:   $ACTUAL_IMAGE"
+
+          if [ "$ACTUAL_IMAGE" != "$EXPECTED_IMAGE" ]; then
+            echo "Container image verification failed."
+            exit 1
+          fi
+
+          echo "Container image successfully verified."
