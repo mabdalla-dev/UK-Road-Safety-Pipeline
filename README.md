@@ -6,12 +6,12 @@ An end-to-end data engineering project built around the UK Department for Transp
 
 The source datasets contain **413,356 records** in total:
 
-| Dataset | Records |
-| --- | ---: |
-| Collisions | 101,525 |
-| Vehicles | 183,948 |
-| Casualties | 127,883 |
-| **Total** | **413,356** |
+| Dataset    |     Records |
+| ---------- | ----------: |
+| Collisions |     101,525 |
+| Vehicles   |     183,948 |
+| Casualties |     127,883 |
+| **Total**  | **413,356** |
 
 The repository contains local development pipelines as well as an Azure-hosted processing workflow. The cloud workflow stores source data in Azure Data Lake Storage Gen2, creates Silver Parquet datasets with a Python/pandas ETL step, and uses a PySpark job running in Azure Container Apps Jobs to produce and verify Gold datasets.
 
@@ -19,6 +19,7 @@ The repository contains local development pipelines as well as an Azure-hosted p
 
 - Built Python/pandas ETL workflows for extraction, transformation, validation and SQLite loading.
 - Processed three related STATS19 datasets and checked their record relationships.
+- Orchestrated the local pandas ETL pipeline using Prefect 3, with task dependencies, retries, structured logging and failure handling.
 - Developed local PySpark processing using DataFrames, joins, Parquet and partitioning.
 - Implemented an Azure Data Lake Storage Gen2 Bronze/Silver/Gold layout.
 - Built an Azure PySpark pipeline that reads Silver data, performs five cross-dataset checks and writes five Gold outputs.
@@ -96,6 +97,90 @@ Run it with:
 ```powershell
 python run_pipeline.py
 ```
+
+#### Prefect workflow orchestration
+
+The project includes a Prefect 3 orchestration layer for managing the Pandas ETL pipeline.
+
+Rather than replacing the existing ETL functions, Prefect coordinates their execution through individual tasks and a central flow.
+
+### Workflow architecture
+
+The workflow consists of seven tasks:
+
+1. Extract collisions.
+2. Extract vehicles.
+3. Extract casualties.
+4. Transform collision data.
+5. Validate collision data quality.
+6. Validate relationships between collisions, vehicles and casualties.
+7. Load validated datasets into SQLite.
+
+### Features
+
+- Task-based orchestration using Prefect flows and tasks.
+- Explicit dependencies between extraction, transformation, validation and loading stages.
+- Configurable task retries, demonstrated using a simulated temporary failure.
+- Structured execution logging with record counts and validation results.
+- Automatic failure propagation when critical data-quality checks fail.
+- Prefect dashboard for inspecting flow runs, task states, logs and execution durations.
+- Reuse of existing ETL functions rather than duplicating transformation and validation logic.
+
+### Running the orchestration
+
+Install project dependencies:
+
+```bash
+pip install -r requirements.txt
+```
+
+Start the local Prefect server:
+
+```bash
+prefect server start
+```
+
+Configure the local Prefect API endpoint:
+
+```bash
+prefect config set PREFECT_API_URL="http://127.0.0.1:4200/api"
+```
+
+Run the pipeline from the project root:
+
+```bash
+python -m orchestration.prefect_local_pipeline
+```
+
+Open the dashboard:
+
+```text
+http://127.0.0.1:4200
+```
+
+### Failure and retry demonstrations
+
+The repository also includes standalone demonstrations of Prefect's retry and failure-handling behaviour:
+
+```bash
+python -m orchestration.retry_demo
+```
+
+```bash
+python -m orchestration.failure_demo
+```
+
+The failure demonstration introduces an invalid severity code and confirms that validation failure prevents downstream database loading.
+
+### Testing
+
+Run the unit tests:
+
+```bash
+python -m pytest --cov=src --cov-report=term-missing
+```
+
+The current test suite contains 39 passing tests, with 100% statement coverage across the core Pandas ETL modules.
 
 ### 2. Local PySpark pipeline
 
@@ -179,11 +264,11 @@ The source data contains 413,356 records across the three datasets. The collisio
 
 A successful Azure Container Apps Job execution read the following Silver data:
 
-| Dataset | Records read |
-| --- | ---: |
-| Collisions | 101,525 |
-| Vehicles | 183,948 |
-| Casualties | 127,883 |
+| Dataset    | Records read |
+| ---------- | -----------: |
+| Collisions |      101,525 |
+| Vehicles   |      183,948 |
+| Casualties |      127,883 |
 
 All five relationship checks passed, with zero mismatches or orphan records.
 
@@ -191,36 +276,37 @@ All five relationship checks passed, with zero mismatches or orphan records.
 
 The Azure Spark job wrote each Gold output, read it back from ADLS Gen2 and confirmed that the stored record count matched the input DataFrame count:
 
-| Gold dataset | Expected records | Verified records | Result |
-| --- | ---: | ---: | --- |
-| Collisions | 101,525 | 101,525 | PASS |
-| Vehicles | 183,948 | 183,948 | PASS |
-| Casualties | 127,883 | 127,883 | PASS |
-| Analytics | 127,883 | 127,883 | PASS |
-| Partitioned collisions | 101,525 | 101,525 | PASS |
+| Gold dataset           | Expected records | Verified records | Result |
+| ---------------------- | ---------------: | ---------------: | ------ |
+| Collisions             |          101,525 |          101,525 | PASS   |
+| Vehicles               |          183,948 |          183,948 | PASS   |
+| Casualties             |          127,883 |          127,883 | PASS   |
+| Analytics              |          127,883 |          127,883 | PASS   |
+| Partitioned collisions |          101,525 |          101,525 | PASS   |
 
 These checks establish record-count consistency after writing; they are not a full row-by-row comparison or a formal proof of business correctness.
 
 ## Technology stack
 
-| Technology / service | Role in the project |
-| --- | --- |
-| Python | Pipeline development and orchestration |
-| pandas | Local and Azure ETL, tabular validation |
-| PySpark | DataFrame transformations, joins and analytical processing |
-| SQLite and SQL | Relational storage and querying in the local pipeline |
-| Apache Parquet | Columnar storage for Silver and Gold datasets |
-| Azure Data Lake Storage Gen2 | Bronze, Silver and Gold data lake |
-| Azure Container Apps Jobs | Execution environment for the Azure PySpark job |
-| Microsoft Entra ID / managed identity | Passwordless authentication from the Container Apps Job to Azure Storage |
-| Java | Runtime and custom Hadoop managed-identity token provider |
-| Docker | Container packaging for the Spark workload |
-| GitHub Container Registry | Storage for versioned container images |
-| Bicep | Azure infrastructure as code |
-| Azure Monitor / Log Analytics | Storage diagnostics, container logs and alerting |
-| GitHub Actions | Automated tests, image build/push and Azure deployment workflows |
-| pytest / pytest-cov | Automated testing and coverage reporting |
-| Git and GitHub | Source control and collaboration |
+| Technology / service                  | Role in the project                                                                |
+| ------------------------------------- | ---------------------------------------------------------------------------------- | ---------- |
+| Python                                | Pipeline development and orchestration                                             |
+| pandas                                | Local and Azure ETL, tabular                                                       |
+| Prefect 3                             | Python workflow orchestration, task dependencies, retries and execution monitoring | validation |
+| PySpark                               | DataFrame transformations, joins and analytical processing                         |
+| SQLite and SQL                        | Relational storage and querying in the local pipeline                              |
+| Apache Parquet                        | Columnar storage for Silver and Gold datasets                                      |
+| Azure Data Lake Storage Gen2          | Bronze, Silver and Gold data lake                                                  |
+| Azure Container Apps Jobs             | Execution environment for the Azure PySpark job                                    |
+| Microsoft Entra ID / managed identity | Passwordless authentication from the Container Apps Job to Azure Storage           |
+| Java                                  | Runtime and custom Hadoop managed-identity token provider                          |
+| Docker                                | Container packaging for the Spark workload                                         |
+| GitHub Container Registry             | Storage for versioned container images                                             |
+| Bicep                                 | Azure infrastructure as code                                                       |
+| Azure Monitor / Log Analytics         | Storage diagnostics, container logs and alerting                                   |
+| GitHub Actions                        | Automated tests, image build/push and Azure deployment workflows                   |
+| pytest / pytest-cov                   | Automated testing and coverage reporting                                           |
+| Git and GitHub                        | Source control and collaboration                                                   |
 
 ## Infrastructure as code and CI/CD
 
@@ -335,6 +421,11 @@ UK-Road-Safety-Pipeline/
 ├── notebooks/
 │   ├── day1_exploration.py
 │   └── sql_exploration.py
+├── orchestration/
+│   ├── lesson_01_first_flow.py
+│   ├── prefect_local_pipeline.py
+│   ├── retry_demo.py
+│   └── failure_demo.py
 ├── spark/
 │   ├── java/
 │   │   └── com/mabdalla/roadsafety/auth/

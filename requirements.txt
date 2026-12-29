@@ -5,3 +5,4 @@ pyspark==4.3.0
 azure-identity
 azure-storage-file-datalake
 pyarrow
+prefect==3.9.9
